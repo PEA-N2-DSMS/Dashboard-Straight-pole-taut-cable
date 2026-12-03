@@ -27,6 +27,15 @@ jobs:
           mkdir -p _site
           cp index.html app.js routes.html routes.js routes-data.json _site/
           cp -R assets _site/assets
+      - name: Include Thailand administrative boundaries
+        run: |
+          source="https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/THA"
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 "$source/ADM1/geoBoundaries-THA-ADM1_simplified.geojson" -o _site/assets/thailand-provinces.geojson
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 "$source/ADM2/geoBoundaries-THA-ADM2_simplified.geojson" -o _site/assets/thailand-districts.geojson
+          sha256sum --check <<'CHECKSUMS'
+          841f1250cac868fa966b2089863f01e9c9b4dc9b7fb0d9d6dce9a495e32b32a0  _site/assets/thailand-provinces.geojson
+          faae0d9d6fe56b489a9cb3bd5b8fe100025aad99ec554bf7a9f49cbe2216bf10  _site/assets/thailand-districts.geojson
+          CHECKSUMS
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

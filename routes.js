@@ -18,7 +18,33 @@ function addBasemaps() {
   });
   // Reuse the street tiles so roads, district boundaries and province boundaries match.
   const streetOverlay = L.tileLayer(streetUrl, {...streetOptions, opacity:0.48, zIndex:2});
-  const hybrid = L.layerGroup([imagery, streetOverlay]);
+  const boundaryPane = map.createPane('administrative-boundaries');
+  boundaryPane.style.zIndex = '350';
+  boundaryPane.style.pointerEvents = 'none';
+  const boundaries = L.layerGroup();
+  const hybrid = L.layerGroup([imagery, streetOverlay, boundaries], {
+    attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
+  });
+  let boundaryRequest;
+
+  hybrid.on('add', () => {
+    if (boundaryRequest) return;
+    boundaryRequest = Promise.all(['districts', 'provinces'].map(async level => {
+      const response = await fetch('assets/thailand-' + level + '.geojson');
+      if (!response.ok) throw Error('โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ');
+      return response.json();
+    })).then(([districts, provinces]) => {
+      const options = {pane:'administrative-boundaries', interactive:false, fill:false};
+      const districtDash = '5 5';
+      L.geoJSON(districts, {...options, style:{color:'#17212b', weight:3.6, dashArray:districtDash}}).addTo(boundaries);
+      L.geoJSON(districts, {...options, style:{color:'#fff', weight:1.5, dashArray:districtDash}}).addTo(boundaries);
+      L.geoJSON(provinces, {...options, style:{color:'#17212b', weight:5}}).addTo(boundaries);
+      L.geoJSON(provinces, {...options, style:{color:'#ffe16a', weight:2.7}}).addTo(boundaries);
+    }).catch(() => {
+      boundaryRequest = null;
+      if (map.hasLayer(hybrid)) el('error').textContent = 'โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ';
+    });
+  });
   L.control.layers({'แผนที่ถนน':street, 'ดาวเทียม + แผนที่ถนน':hybrid}, null, {autoZIndex:false}).addTo(map);
   L.control.scale({imperial:false}).addTo(map);
 
