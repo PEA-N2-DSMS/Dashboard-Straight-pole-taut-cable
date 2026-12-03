@@ -17,23 +17,44 @@ function addBasemaps() {
     zIndex:1
   });
   // Reuse the street tiles so roads, district boundaries and province boundaries match.
-  const streetOverlay = L.tileLayer(streetUrl, {...streetOptions, opacity:0.48, zIndex:2});
+  const hybridStreetPane = map.createPane('hybrid-streets');
+  hybridStreetPane.style.zIndex = '250';
+  hybridStreetPane.style.pointerEvents = 'none';
+  hybridStreetPane.style.clipPath = 'polygon(0 0, 0 0, 0 0)';
+  const streetOverlay = L.tileLayer(streetUrl, {
+    ...streetOptions, opacity:0.48, pane:'hybrid-streets'
+  });
   const boundaryPane = map.createPane('administrative-boundaries');
   boundaryPane.style.zIndex = '350';
   boundaryPane.style.pointerEvents = 'none';
   const boundaries = L.layerGroup();
   const hybrid = L.layerGroup([imagery, streetOverlay, boundaries], {
-    attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
+    attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · 8 จังหวัดในพื้นที่งาน · <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
   });
   let boundaryRequest;
 
   hybrid.on('add', () => {
     if (boundaryRequest) return;
     boundaryRequest = Promise.all(['districts', 'provinces'].map(async level => {
-      const response = await fetch('assets/thailand-' + level + '.geojson');
+      const response = await fetch('assets/thailand-' + level + '.geojson?v=20261203-3');
       if (!response.ok) throw Error('โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ');
       return response.json();
     })).then(([districts, provinces]) => {
+      // Raster street tiles include their own boundaries, so limit them to the same area.
+      const polygons = provinces.features.flatMap(({geometry}) =>
+        geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates]);
+      const clipStreetTiles = () => {
+        if (!map.hasLayer(hybrid)) return;
+        const path = polygons.flatMap(polygon => polygon.map(ring => {
+          const points = ring.map(([lng, lat]) => map.latLngToLayerPoint([lat, lng]));
+          return 'M' + points.map(({x, y}) => x + ' ' + y).join('L') + 'Z';
+        })).join('');
+        hybridStreetPane.style.clipPath = 'path(evenodd, "' + path + '")';
+      };
+      map.on('zoom viewreset', clipStreetTiles);
+      hybrid.on('add', clipStreetTiles);
+      clipStreetTiles();
+
       const options = {pane:'administrative-boundaries', interactive:false, fill:false};
       const districtDash = '5 5';
       L.geoJSON(districts, {...options, style:{color:'#17212b', weight:3.6, dashArray:districtDash}}).addTo(boundaries);
