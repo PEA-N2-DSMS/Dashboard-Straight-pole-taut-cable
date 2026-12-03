@@ -64,23 +64,21 @@ function addAdministrativeLabels(hybrid) {
   });
 }
 
-function addBasemaps() {
+function addHybridBasemap() {
   const streetUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const satelliteMaxZoom = 17;
-  const streetOptions = {maxZoom:19, attribution:'© OpenStreetMap contributors'};
-  const street = L.tileLayer(streetUrl, streetOptions).addTo(map);
   const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
     maxZoom:satelliteMaxZoom,
     attribution:'Tiles © Esri and imagery providers',
     zIndex:1
   });
-  // Reuse the street tiles so roads, district boundaries and province boundaries match.
   const hybridStreetPane = map.createPane('hybrid-streets');
   hybridStreetPane.style.zIndex = '250';
   hybridStreetPane.style.pointerEvents = 'none';
   hybridStreetPane.style.clipPath = 'polygon(0 0, 0 0, 0 0)';
   const streetOverlay = L.tileLayer(streetUrl, {
-    ...streetOptions, maxZoom:satelliteMaxZoom, opacity:0.48, pane:'hybrid-streets'
+    maxZoom:satelliteMaxZoom, attribution:'© OpenStreetMap contributors',
+    opacity:0.48, pane:'hybrid-streets'
   });
   const boundaryPane = map.createPane('administrative-boundaries');
   boundaryPane.style.zIndex = '350';
@@ -90,54 +88,43 @@ function addBasemaps() {
     attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · เส้นฟ้า: เขต กฟฟ. น่าน · 8 จังหวัดในพื้นที่งาน · <a href="https://www.geoboundaries.org/">geoBoundaries</a> · ชื่อ: <a href="assets/thai-province-data-LICENSE.txt">Kongvut Sangkla</a>'
   });
   addAdministrativeLabels(hybrid);
-  let boundaryRequest;
+  Promise.all(['districts', 'provinces'].map(async level => {
+    const response = await fetch('assets/thailand-' + level + '.geojson?v=20261203-5');
+    if (!response.ok) throw Error('โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ');
+    return response.json();
+  })).then(([districts, provinces]) => {
+    // Raster street tiles include their own boundaries, so limit them to the same area.
+    const polygons = provinces.features.flatMap(({geometry}) =>
+      geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates]);
+    const clipStreetTiles = () => {
+      const path = polygons.flatMap(polygon => polygon.map(ring => {
+        const points = ring.map(([lng, lat]) => map.latLngToLayerPoint([lat, lng]));
+        return 'M' + points.map(({x, y}) => x + ' ' + y).join('L') + 'Z';
+      })).join('');
+      hybridStreetPane.style.clipPath = 'path(evenodd, "' + path + '")';
+    };
+    map.on('zoom viewreset', clipStreetTiles);
+    clipStreetTiles();
 
-  hybrid.on('add', () => {
-    if (boundaryRequest) return;
-    boundaryRequest = Promise.all(['districts', 'provinces'].map(async level => {
-      const response = await fetch('assets/thailand-' + level + '.geojson?v=20261203-5');
-      if (!response.ok) throw Error('โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ');
-      return response.json();
-    })).then(([districts, provinces]) => {
-      // Raster street tiles include their own boundaries, so limit them to the same area.
-      const polygons = provinces.features.flatMap(({geometry}) =>
-        geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates]);
-      const clipStreetTiles = () => {
-        if (!map.hasLayer(hybrid)) return;
-        const path = polygons.flatMap(polygon => polygon.map(ring => {
-          const points = ring.map(([lng, lat]) => map.latLngToLayerPoint([lat, lng]));
-          return 'M' + points.map(({x, y}) => x + ' ' + y).join('L') + 'Z';
-        })).join('');
-        hybridStreetPane.style.clipPath = 'path(evenodd, "' + path + '")';
-      };
-      map.on('zoom viewreset', clipStreetTiles);
-      hybrid.on('add', clipStreetTiles);
-      clipStreetTiles();
-
-      const options = {pane:'administrative-boundaries', interactive:false, fill:false};
-      const districtDash = '5 5';
-      L.geoJSON(districts, {...options, style:feature => ({color:'#17212b', weight:3.6, dashArray:feature.properties?.serviceArea ? null : districtDash})}).addTo(boundaries);
-      L.geoJSON(districts, {...options, style:feature => feature.properties?.serviceArea
-        ? {color:'#63e8ff', weight:2.4}
-        : {color:'#fff', weight:1.5, dashArray:districtDash}}).addTo(boundaries);
-      L.geoJSON(provinces, {...options, style:{color:'#17212b', weight:5}}).addTo(boundaries);
-      L.geoJSON(provinces, {...options, style:{color:'#ffe16a', weight:2.7}}).addTo(boundaries);
-    }).catch(() => {
-      boundaryRequest = null;
-      if (map.hasLayer(hybrid)) el('error').textContent = 'โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ';
-    });
+    const options = {pane:'administrative-boundaries', interactive:false, fill:false};
+    const districtDash = '5 5';
+    L.geoJSON(districts, {...options, style:feature => ({color:'#17212b', weight:3.6, dashArray:feature.properties?.serviceArea ? null : districtDash})}).addTo(boundaries);
+    L.geoJSON(districts, {...options, style:feature => feature.properties?.serviceArea
+      ? {color:'#63e8ff', weight:2.4}
+      : {color:'#fff', weight:1.5, dashArray:districtDash}}).addTo(boundaries);
+    L.geoJSON(provinces, {...options, style:{color:'#17212b', weight:5}}).addTo(boundaries);
+    L.geoJSON(provinces, {...options, style:{color:'#ffe16a', weight:2.7}}).addTo(boundaries);
+  }).catch(() => {
+    el('error').textContent = 'โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ';
   });
-  L.control.layers({'แผนที่ถนน':street, 'ดาวเทียม + แผนที่ถนน':hybrid}, null, {autoZIndex:false}).addTo(map);
   L.control.scale({imperial:false}).addTo(map);
 
   const showTileError = () => {
     el('error').textContent = 'โหลดแผนที่พื้นหลังบางส่วนไม่ได้ แต่ยังแสดงแนวเส้นทางได้';
   };
-  [street, imagery, streetOverlay].forEach(tiles => tiles.on('tileerror', showTileError));
-  map.on('baselayerchange', ({layer: basemap}) => {
-    el('error').textContent = '';
-    map.setMaxZoom(basemap === hybrid ? satelliteMaxZoom : streetOptions.maxZoom);
-  });
+  [imagery, streetOverlay].forEach(tiles => tiles.on('tileerror', showTileError));
+  map.setMaxZoom(satelliteMaxZoom);
+  hybrid.addTo(map);
 }
-async function start(){try{if(!window.L)throw Error('โหลดเครื่องมือแผนที่ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วโหลดหน้าใหม่');map=L.map('map',{preferCanvas:true}).setView([17.4,99.8],7);addBasemaps();layer=L.featureGroup().addTo(map);const response=await fetch('routes-data.json?v=20261116');if(!response.ok)throw Error('โหลดข้อมูลเส้นทางไม่สำเร็จ');jobs=await response.json();el('feeder').innerHTML+=[...new Set(jobs.map(j=>j.feeder))].filter(Boolean).sort().map(f=>'<option>'+safe(f)+'</option>').join('');filter();el('q').oninput=filter;el('feeder').onchange=filter;el('points').onchange=()=>draw(false);el('all').onclick=()=>{selected=null;el('detail').style.display='none';list();draw(true);};el('list').onclick=e=>{const b=e.target.closest('[data-pt]');if(b)choose(jobs.find(j=>j.pt===b.dataset.pt));};new ResizeObserver(()=>map.invalidateSize()).observe(el('map'));}catch(e){el('error').textContent=e.message;el('summary').textContent='ไม่สามารถแสดงแผนที่ได้';}}
+async function start(){try{if(!window.L)throw Error('โหลดเครื่องมือแผนที่ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วโหลดหน้าใหม่');map=L.map('map',{preferCanvas:true}).setView([17.4,99.8],7);addHybridBasemap();layer=L.featureGroup().addTo(map);const response=await fetch('routes-data.json?v=20261116');if(!response.ok)throw Error('โหลดข้อมูลเส้นทางไม่สำเร็จ');jobs=await response.json();el('feeder').innerHTML+=[...new Set(jobs.map(j=>j.feeder))].filter(Boolean).sort().map(f=>'<option>'+safe(f)+'</option>').join('');filter();el('q').oninput=filter;el('feeder').onchange=filter;el('points').onchange=()=>draw(false);el('all').onclick=()=>{selected=null;el('detail').style.display='none';list();draw(true);};el('list').onclick=e=>{const b=e.target.closest('[data-pt]');if(b)choose(jobs.find(j=>j.pt===b.dataset.pt));};new ResizeObserver(()=>map.invalidateSize()).observe(el('map'));}catch(e){el('error').textContent=e.message;el('summary').textContent='ไม่สามารถแสดงแผนที่ได้';}}
 start();
