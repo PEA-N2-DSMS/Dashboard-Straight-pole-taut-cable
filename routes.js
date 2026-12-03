@@ -66,10 +66,11 @@ function addAdministrativeLabels(hybrid) {
 
 function addBasemaps() {
   const streetUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const satelliteMaxZoom = 17;
   const streetOptions = {maxZoom:19, attribution:'© OpenStreetMap contributors'};
   const street = L.tileLayer(streetUrl, streetOptions).addTo(map);
   const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom:19,
+    maxZoom:satelliteMaxZoom,
     attribution:'Tiles © Esri and imagery providers',
     zIndex:1
   });
@@ -79,7 +80,7 @@ function addBasemaps() {
   hybridStreetPane.style.pointerEvents = 'none';
   hybridStreetPane.style.clipPath = 'polygon(0 0, 0 0, 0 0)';
   const streetOverlay = L.tileLayer(streetUrl, {
-    ...streetOptions, opacity:0.48, pane:'hybrid-streets'
+    ...streetOptions, maxZoom:satelliteMaxZoom, opacity:0.48, pane:'hybrid-streets'
   });
   const boundaryPane = map.createPane('administrative-boundaries');
   boundaryPane.style.zIndex = '350';
@@ -133,7 +134,10 @@ function addBasemaps() {
     el('error').textContent = 'โหลดแผนที่พื้นหลังบางส่วนไม่ได้ แต่ยังแสดงแนวเส้นทางได้';
   };
   [street, imagery, streetOverlay].forEach(tiles => tiles.on('tileerror', showTileError));
-  map.on('baselayerchange', () => { el('error').textContent = ''; });
+  map.on('baselayerchange', ({layer: basemap}) => {
+    el('error').textContent = '';
+    map.setMaxZoom(basemap === hybrid ? satelliteMaxZoom : streetOptions.maxZoom);
+  });
 }
 async function start(){try{if(!window.L)throw Error('โหลดเครื่องมือแผนที่ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วโหลดหน้าใหม่');map=L.map('map',{preferCanvas:true}).setView([17.4,99.8],7);addBasemaps();layer=L.featureGroup().addTo(map);const response=await fetch('routes-data.json?v=20261116');if(!response.ok)throw Error('โหลดข้อมูลเส้นทางไม่สำเร็จ');jobs=await response.json();el('feeder').innerHTML+=[...new Set(jobs.map(j=>j.feeder))].filter(Boolean).sort().map(f=>'<option>'+safe(f)+'</option>').join('');filter();el('q').oninput=filter;el('feeder').onchange=filter;el('points').onchange=()=>draw(false);el('all').onclick=()=>{selected=null;el('detail').style.display='none';list();draw(true);};el('list').onclick=e=>{const b=e.target.closest('[data-pt]');if(b)choose(jobs.find(j=>j.pt===b.dataset.pt));};new ResizeObserver(()=>map.invalidateSize()).observe(el('map'));}catch(e){el('error').textContent=e.message;el('summary').textContent='ไม่สามารถแสดงแผนที่ได้';}}
 start();
