@@ -30,7 +30,7 @@ function addAdministrativeLabels(hybrid) {
 
     for (const [name, lat, lng] of labels[level]) {
       const point = map.latLngToContainerPoint([lat, lng]);
-      const text = prefixes[level] + name;
+      const text = name.startsWith('เขต ') ? name : prefixes[level] + name;
       const halfWidth = measure.measureText(text).width / 2 + 8;
       const halfHeight = size * 0.8;
       const box = [point.x - halfWidth, point.y - halfHeight, point.x + halfWidth, point.y + halfHeight];
@@ -50,7 +50,7 @@ function addAdministrativeLabels(hybrid) {
     if (labels) {
       drawLabels();
     } else if (!request) {
-      request = fetch('assets/administrative-labels.json?v=20261203-4').then(response => {
+      request = fetch('assets/administrative-labels.json?v=20261203-5').then(response => {
         if (!response.ok) throw Error('โหลดชื่อเขตการปกครองไม่สำเร็จ');
         return response.json();
       }).then(data => {
@@ -86,7 +86,7 @@ function addBasemaps() {
   boundaryPane.style.pointerEvents = 'none';
   const boundaries = L.layerGroup();
   const hybrid = L.layerGroup([imagery, streetOverlay, boundaries], {
-    attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · 8 จังหวัดในพื้นที่งาน · <a href="https://www.geoboundaries.org/">geoBoundaries</a> · ชื่อ: <a href="assets/thai-province-data-LICENSE.txt">Kongvut Sangkla</a>'
+    attribution:'เส้นทึบสีเหลือง: เขตจังหวัด · เส้นประสีขาว: เขตอำเภอ · เส้นฟ้า: เขต กฟฟ. น่าน · 8 จังหวัดในพื้นที่งาน · <a href="https://www.geoboundaries.org/">geoBoundaries</a> · ชื่อ: <a href="assets/thai-province-data-LICENSE.txt">Kongvut Sangkla</a>'
   });
   addAdministrativeLabels(hybrid);
   let boundaryRequest;
@@ -94,7 +94,7 @@ function addBasemaps() {
   hybrid.on('add', () => {
     if (boundaryRequest) return;
     boundaryRequest = Promise.all(['districts', 'provinces'].map(async level => {
-      const response = await fetch('assets/thailand-' + level + '.geojson?v=20261203-3');
+      const response = await fetch('assets/thailand-' + level + '.geojson?v=20261203-5');
       if (!response.ok) throw Error('โหลดเส้นแบ่งเขตจังหวัดและอำเภอไม่สำเร็จ');
       return response.json();
     })).then(([districts, provinces]) => {
@@ -115,8 +115,10 @@ function addBasemaps() {
 
       const options = {pane:'administrative-boundaries', interactive:false, fill:false};
       const districtDash = '5 5';
-      L.geoJSON(districts, {...options, style:{color:'#17212b', weight:3.6, dashArray:districtDash}}).addTo(boundaries);
-      L.geoJSON(districts, {...options, style:{color:'#fff', weight:1.5, dashArray:districtDash}}).addTo(boundaries);
+      L.geoJSON(districts, {...options, style:feature => ({color:'#17212b', weight:3.6, dashArray:feature.properties?.serviceArea ? null : districtDash})}).addTo(boundaries);
+      L.geoJSON(districts, {...options, style:feature => feature.properties?.serviceArea
+        ? {color:'#63e8ff', weight:2.4}
+        : {color:'#fff', weight:1.5, dashArray:districtDash}}).addTo(boundaries);
       L.geoJSON(provinces, {...options, style:{color:'#17212b', weight:5}}).addTo(boundaries);
       L.geoJSON(provinces, {...options, style:{color:'#ffe16a', weight:2.7}}).addTo(boundaries);
     }).catch(() => {

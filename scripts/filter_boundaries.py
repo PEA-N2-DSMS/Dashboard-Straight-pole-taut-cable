@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 from shapely import make_valid
-from shapely.geometry import Point, shape
+from shapely.geometry import Point, mapping, shape
 
 # Provincial capitals are interior reference points in longitude, latitude order.
 PROVINCES = {
@@ -17,6 +17,26 @@ PROVINCES = {
     'ตาก': (99.127, 16.883),
     'กำแพงเพชร': (99.523, 16.483),
 }
+
+
+def merge_nan_service_area(nan_districts):
+    # Reference points within Mueang Nan and Phu Phiang, respectively.
+    points = [Point(100.726, 18.788), Point(100.830, 18.737)]
+    matches = [
+        [(index, area) for index, area in nan_districts if area.covers(point)]
+        for point in points
+    ]
+    if any(len(match) != 1 for match in matches):
+        raise ValueError('Expected one district for each Nan service area reference point')
+    (mueang_index, mueang), (phu_phiang_index, phu_phiang) = [match[0] for match in matches]
+    if mueang_index == phu_phiang_index or mueang.boundary.intersection(phu_phiang.boundary).length == 0:
+        raise ValueError('Mueang Nan and Phu Phiang must be distinct, adjacent districts')
+    combined = mueang.union(phu_phiang)
+    return {mueang_index, phu_phiang_index}, {
+        'type': 'Feature',
+        'properties': {'name': 'เขต กฟฟ. น่าน', 'serviceArea': True},
+        'geometry': mapping(combined),
+    }
 
 
 def filter_boundaries(directory):
@@ -43,18 +63,26 @@ def filter_boundaries(directory):
         selected[index] = (name, feature, area)
 
     districts = []
+    nan_districts = []
     counts = dict.fromkeys(PROVINCES, 0)
     for feature in district_data['features']:
-        location = make_valid(shape(feature['geometry'])).representative_point()
+        district_area = make_valid(shape(feature['geometry']))
+        location = district_area.representative_point()
         for name, _, area in selected.values():
             if area.covers(location):
                 counts[name] += 1
+                if name == 'น่าน':
+                    nan_districts.append((len(districts), district_area))
                 districts.append(feature)
                 break
 
     if not all(counts.values()):
         raise ValueError(f'Missing district coverage: {counts}')
     print('Districts by province:', counts)
+    merged_indices, service_area = merge_nan_service_area(nan_districts)
+    districts = [feature for index, feature in enumerate(districts) if index not in merged_indices]
+    districts.append(service_area)
+    print('Mueang Nan and Phu Phiang combined into one service area')
     for path, data, features in (
         (province_path, province_data, [feature for _, feature, _ in selected.values()]),
         (district_path, district_data, districts),
